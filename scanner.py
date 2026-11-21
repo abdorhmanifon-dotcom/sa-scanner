@@ -95,8 +95,15 @@ def main():
         why = None
         if not all(term_supported(t, strategies) for t in c["terms"]):
             why = "يعتمد على عمود غير موجود في الاستراتيجيات (مثل moneyflow)"
-        elif allowed_intervals and not all(strategies[t["id"]]["interval"] in allowed_intervals for t in c["terms"]):
-            why = "خارج الأطر المحددة"
+        elif allowed_intervals:
+            keep = [t for t in c["terms"] if strategies[t["id"]]["interval"] in allowed_intervals]
+            if len(keep) == len(c["terms"]):
+                pass
+            elif keep and all(o.lower() == "or" for o in c["ops"]):
+                # شرط مربوط بـ OR: نكتفي بالاستراتيجيات اللي إطارها ضمن المحدد
+                c["terms"], c["ops"] = keep, ["or"] * (len(keep) - 1)
+            else:
+                why = "خارج الأطر المحددة"
         c["_why"] = why
         if not why:
             usable.append(c)
