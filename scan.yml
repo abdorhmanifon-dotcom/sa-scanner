@@ -1,0 +1,71 @@
+name: Tadawul Scanner
+
+on:
+  schedule:
+    # التوقيت UTC (الرياض = UTC+3)، الأحد-الخميس
+    - cron: "15 12 * * 0-4"       # 15:15 الرياض: يومي + أسبوعي
+    - cron: "5 8-12 * * 0-4"      # كل ساعة أثناء الجلسة: الأطر الساعية والأقل
+  workflow_dispatch:
+    inputs:
+      intervals:
+        description: "الأطر الزمنية"
+        default: "1day,1week"
+      dry_run:
+        description: "تجربة بدون إرسال (true/false)"
+        default: "true"
+
+concurrency:
+  group: scanner
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      # حفظ سجل الإشارات المرسلة بين التشغيلات لمنع التكرار
+      - name: Restore sent-signals state
+        uses: actions/cache/restore@v4
+        with:
+          path: data/sent.sqlite
+          key: sent-${{ github.run_id }}
+          restore-keys: sent-
+
+      - name: Pick intervals
+        id: iv
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "intervals=${{ inputs.intervals }}" >> $GITHUB_OUTPUT
+            echo "dry=${{ inputs.dry_run }}" >> $GITHUB_OUTPUT
+          elif [ "${{ github.event.schedule }}" = "15 12 * * 0-4" ]; then
+            echo "intervals=1day,1week" >> $GITHUB_OUTPUT
+            echo "dry=false" >> $GITHUB_OUTPUT
+          else
+            echo "intervals=60min,30min,15min,5min" >> $GITHUB_OUTPUT
+            echo "dry=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Run scanner
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          EXTRA=""
+          if [ "${{ steps.iv.outputs.dry }}" = "true" ]; then EXTRA="--dry-run"; fi
+          python scanner.py --watchlist "جميع الاسهم" --intervals "${{ steps.iv.outputs.intervals }}" $EXTRA
+
+      - name: Save sent-signals state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/sent.sqlite
+          key: sent-${{ github.run_id }}
