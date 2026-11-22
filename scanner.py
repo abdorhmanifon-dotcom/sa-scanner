@@ -124,6 +124,7 @@ def main():
     ap.add_argument("--max-charts", type=int, default=int(os.environ.get("MAX_CHARTS", 10)),
                     help="أقصى عدد أسهم يرسل لها شارت في التشغيل الواحد")
     ap.add_argument("--no-charts", action="store_true")
+    ap.add_argument("--include-nomu", action="store_true", help="أضف شركات السوق الموازية نمو (رموزها تبدأ بـ 9)")
     ap.add_argument("--db", default=os.path.join(DATA, "sent.sqlite"))
     a = ap.parse_args()
 
@@ -141,7 +142,7 @@ def main():
     for sid, st in custom.items():
         conditions.append({"id": f"cc_{sid}", "name": st["name"], "ops": [],
                            "terms": [{"id": sid, "op": "gt", "value": "0"}]})
-    stocks, names_ar = load_optional("stocks"), load_optional("names_ar")
+    stocks, names_ar = load_optional("stocks_ar"), load_optional("names_ar")
     allowed_intervals = set(a.intervals.split(",")) if a.intervals else None
 
     usable = []
@@ -173,9 +174,18 @@ def main():
     if not usable:
         sys.exit("ما فيه شروط قابلة للتشغيل بهذي الإعدادات")
 
-    symbols = [s.strip() for s in a.symbols.split(",")] if a.symbols else watchlists.get(a.watchlist)
+    if a.symbols:
+        symbols = [x.strip() for x in a.symbols.split(",")]
+    elif a.watchlist == "السوق الحالي":  # كل الأسهم المدرجة حالياً (رئيسية + نمو) من ملف الأسماء
+        symbols = sorted(stocks)
+    else:
+        symbols = watchlists.get(a.watchlist)
     if not symbols:
         sys.exit(f"القائمة غير موجودة أو فاضية: {a.watchlist}")
+    if not a.include_nomu:  # السوق الرئيسي فقط: رموز نمو تبدأ بـ 9
+        before = len(symbols)
+        symbols = [c for c in symbols if not c.startswith("9")]
+        print(f"استثناء شركات نمو: {before - len(symbols)} سهم")
 
     needed = sorted({t["id"] for c in usable for t in c["terms"]})
     fetch_fn = data_feed.synthetic_fetch if a.demo else data_feed.fetch
@@ -242,7 +252,7 @@ def main():
         png = None
         if main_iv in e["frames"]:
             try:
-                png = charts.make_chart(e["frames"][main_iv], code, main_iv, en_name=stocks.get(code, {}).get("name", ""))
+                png = charts.make_chart(e["frames"][main_iv], code, main_iv, en_name="")
             except Exception as ex:
                 print(f"  ! فشل رسم شارت {code}: {ex}", file=sys.stderr)
         cards.append((code, caption, png))
