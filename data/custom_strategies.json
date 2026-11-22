@@ -1,0 +1,62 @@
+{
+ "cs_1": {
+  "name": "تقاطع ذهبي 50/200",
+  "interval": "1day",
+  "equation": "MA_$CLOSE$_50 > MA_$CLOSE$_200 and MA_$CLOSE$_50_prv1 <= MA_$CLOSE$_200_prv1"
+ },
+ "cs_2": {
+  "name": "اختراق قمة 52 أسبوع بفوليوم",
+  "interval": "1day",
+  "equation": "CLOSE > HIGHEST_$HIGH$_250_prv1 and VOLUME > 1.5 * MA_$VOLUME$_20_prv1 and CLOSE_prv1 <= HIGHEST_$HIGH$_250_prv2"
+ },
+ "cs_3": {
+  "name": "انضغاط بولينجر ثم اختراق",
+  "interval": "1day",
+  "equation": "(BBU_$CLOSE$_20_2_prv1 - BBL_$CLOSE$_20_2_prv1) / MA_$CLOSE$_20_prv1 < 0.08 and CLOSE > BBU_$CLOSE$_20_2 and CLOSE > OPEN"
+ },
+ "cs_4": {
+  "name": "ماكد صاعد + RSI فوق 50",
+  "interval": "1day",
+  "equation": "MACDH_26_12_9 > 0 and MACDH_26_12_9_prv1 <= 0 and RSI_14 > 50 and CLOSE > MA_$CLOSE$_50"
+ },
+ "cs_5": {
+  "name": "ارتداد من متوسط 200",
+  "interval": "1day",
+  "equation": "LOW <= MA_$CLOSE$_200 and CLOSE > MA_$CLOSE$_200 and CLOSE > OPEN and MA_$CLOSE$_200 > MA_$CLOSE$_200_prv1"
+ },
+ "cs_6": {
+  "name": "RSI عودة من التشبع البيعي",
+  "interval": "1day",
+  "equation": "RSI_14_prv1 < 30 and RSI_14 >= 30 and CLOSE > OPEN"
+ },
+ "cs_7": {
+  "name": "انفجار فوليوم يومي",
+  "interval": "1day",
+  "equation": "VOLUME > 3 * MA_$VOLUME$_20_prv1 and CLOSE > OPEN and CLOSE > HIGH_prv1"
+ },
+ "cs_8": {
+  "name": "تجميع OBV قبل السعر",
+  "interval": "1day",
+  "equation": "OBV > HIGHEST_$OBV$_50_prv1 and CLOSE < HIGHEST_$CLOSE$_50_prv1 and CLOSE > MA_$CLOSE$_20 and OBV_prv1 <= HIGHEST_$OBV$_50_prv2"
+ },
+ "cs_9": {
+  "name": "قاع مزدوج بالزقزاق 5%",
+  "interval": "1day",
+  "equation": "ZIGZAG_5 > ZIGZAG_5_prv1 and ZIGZAG_5_prv2 > ZIGZAG_5_prv1 and ZIGZAG_5_prv1 <= ZIGZAG_5_prv3 * 1.02 and ZIGZAG_5_prv1 >= ZIGZAG_5_prv3 * 0.98 and CLOSE > ZIGZAG_5_prv1 * 1.03 and CLOSE_prv1 <= ZIGZAG_5_prv1 * 1.03"
+ },
+ "cs_10": {
+  "name": "فجوة صاعدة بفوليوم",
+  "interval": "1day",
+  "equation": "OPEN > HIGH_prv1 and CLOSE > OPEN and VOLUME > 1.5 * MA_$VOLUME$_20_prv1"
+ },
+ "cs_11": {
+  "name": "اختراق أعلى إغلاق 20 يوم",
+  "interval": "1day",
+  "equation": "CLOSE > HIGHEST_$CLOSE$_20_prv1 and CLOSE > MA_$CLOSE$_50 and RSI_14 < 75 and CLOSE_prv1 <= HIGHEST_$CLOSE$_20_prv2"
+ },
+ "cs_12": {
+  "name": "انفجار فوليوم ساعة",
+  "interval": "60min",
+  "equation": "VOLUME > 3 * MA_$VOLUME$_20_prv1 and CLOSE > OPEN and CLOSE > HIGH_prv1"
+ }
+}
