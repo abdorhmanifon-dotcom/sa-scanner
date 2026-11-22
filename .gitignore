@@ -2,3 +2,4 @@
 data/sent.sqlite
 __pycache__/
 *.pyc
+out_charts/

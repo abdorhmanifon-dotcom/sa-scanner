@@ -12,8 +12,9 @@ import argparse, json, os, sqlite3, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
+import pandas as pd
 
-import data_feed, engine, telegram_bot
+import charts, data_feed, engine, telegram_bot
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 OPS = {"gt": lambda a, b: a > b, "lt": lambda a, b: a < b, "ge": lambda a, b: a >= b,
@@ -22,6 +23,49 @@ OPS = {"gt": lambda a, b: a > b, "lt": lambda a, b: a < b, "ge": lambda a, b: a 
 def load(name):
     with open(os.path.join(DATA, f"{name}.json"), encoding="utf-8") as f:
         return json.load(f)
+
+INTERVAL_AR = {"5min": "5 دقائق", "15min": "15 دقيقة", "30min": "30 دقيقة",
+               "60min": "ساعة", "1day": "يومي", "1week": "أسبوعي"}
+INTERVAL_PRIORITY = ["1day", "1week", "60min", "30min", "15min", "5min"]
+DAYS_AR = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
+SECTOR_AR = {"Basic Materials": "المواد الأساسية", "Financial Services": "الخدمات المالية",
+             "Energy": "الطاقة", "Consumer Cyclical": "السلع الكمالية", "Consumer Defensive": "السلع الأساسية",
+             "Healthcare": "الرعاية الصحية", "Industrials": "الصناعات", "Real Estate": "العقارات",
+             "Technology": "التقنية", "Communication Services": "الاتصالات", "Utilities": "المرافق"}
+
+def load_optional(name):
+    path = os.path.join(DATA, f"{name}.json")
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+def stock_label(code, stocks, names_ar):
+    info = stocks.get(code, {})
+    name = names_ar.get(code) or info.get("name") or ""
+    sector = SECTOR_AR.get(info.get("sector", ""), info.get("sector", ""))
+    return name, sector, info.get("industry", "")
+
+def fmt_bar(ts, interval):
+    t = pd.Timestamp(ts)
+    fmt = "%Y-%m-%d %H:%M" if interval.endswith("min") else "%Y-%m-%d"
+    return f"{DAYS_AR[t.weekday()]} {t.strftime(fmt)}"
+
+def build_caption(code, events, label, px, chg, now):
+    name, sector, industry = label
+    head = [f"📈 <b>{telegram_bot.esc(name)}</b> — <code>{code}</code>" if name else f"📈 سهم <code>{code}</code>"]
+    if sector:
+        head.append(f"🏷️ القطاع: {telegram_bot.esc(sector)}" + (f" ({telegram_bot.esc(industry)})" if industry else ""))
+    if px:
+        head.append(f"💰 {px:.2f} ({chg:+.1f}%)")
+    tail = f"\n⏱️ رُصدت: {now:%Y-%m-%d %H:%M} (الرياض)"
+    body, cap = ["\n🔔 <b>الأحداث:</b>"], None
+    for ev in events:
+        body.append(f"• <b>{telegram_bot.esc(ev['cond'])}</b> — {telegram_bot.esc(ev['names'])} [{ev['ivs']}]\n   🕒 {ev['when']}")
+        cap = "\n".join(head + body) + tail
+        if len(cap) > 1000:
+            body.pop(); body.append("• …"); cap = "\n".join(head + body) + tail; break
+    return cap or "\n".join(head) + tail
 
 def term_supported(term, strategies):
     return term["id"] in strategies and term["op"] in OPS
@@ -39,7 +83,7 @@ def combine(results, ops):
 
 def scan_symbol(code, needed, strategies, fetch_fn, allow_partial):
     """يرجع {strategy_id: (القيمة، وقت الشمعة)} لكل الاستراتيجيات المطلوبة لهذا السهم."""
-    out, last = {}, {}
+    out, last, frames = {}, {}, {}
     by_interval = {}
     for sid in needed:
         by_interval.setdefault(strategies[sid]["interval"], []).append(sid)
@@ -61,8 +105,9 @@ def scan_symbol(code, needed, strategies, fetch_fn, allow_partial):
                 out[sid] = (float(res[-1]) if not np.isnan(res[-1]) else 0.0, str(df.index[-1]))
             except Exception as e:
                 print(f"  ! {code} {strategies[sid]['name']}: {e}", file=sys.stderr)
+        frames[interval] = df.tail(300)
         last[interval] = float(df["close"].iloc[-1]), (float(df["close"].iloc[-1] / df["close"].iloc[-2] - 1) * 100)
-    return out, last
+    return out, last, frames
 
 def main():
     ap = argparse.ArgumentParser()
@@ -76,6 +121,9 @@ def main():
     ap.add_argument("--list-conditions", action="store_true")
     ap.add_argument("--test-telegram", action="store_true")
     ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--max-charts", type=int, default=int(os.environ.get("MAX_CHARTS", 10)),
+                    help="أقصى عدد أسهم يرسل لها شارت في التشغيل الواحد")
+    ap.add_argument("--no-charts", action="store_true")
     ap.add_argument("--db", default=os.path.join(DATA, "sent.sqlite"))
     a = ap.parse_args()
 
@@ -88,6 +136,12 @@ def main():
         telegram_bot.send("✅ اختبار: السكانر متصل بتليجرام"); print("أُرسلت رسالة الاختبار"); return
 
     strategies, conditions, watchlists = load("strategies"), load("conditions"), load("watchlists")
+    custom = load_optional("custom_strategies")  # استراتيجيات إضافية: كل واحدة تصير شرط مستقل
+    strategies.update(custom)
+    for sid, st in custom.items():
+        conditions.append({"id": f"cc_{sid}", "name": st["name"], "ops": [],
+                           "terms": [{"id": sid, "op": "gt", "value": "0"}]})
+    stocks, names_ar = load_optional("stocks"), load_optional("names_ar")
     allowed_intervals = set(a.intervals.split(",")) if a.intervals else None
 
     usable = []
@@ -133,8 +187,8 @@ def main():
 
     db = sqlite3.connect(a.db)
     db.execute("CREATE TABLE IF NOT EXISTS sent (key TEXT PRIMARY KEY, ts TEXT)")
-    hits = {}
-    for code, (vals, last) in zip(symbols, scans):
+    by_stock, new_keys = {}, []
+    for code, (vals, last, frames) in zip(symbols, scans):
         for c in usable:
             if not all(t["id"] in vals for t in c["terms"]):
                 continue  # بيانات ناقصة لهذا السهم
@@ -142,33 +196,83 @@ def main():
             if not combine(res, c["ops"]):
                 continue
             fired = [t["id"] for t, r in zip(c["terms"], res) if r]
-            bars = "|".join(sorted(vals[sid][1] for sid in fired))
-            key = f"{code}|{c['id']}|{bars}"
+            key = f"{code}|{c['id']}|" + "|".join(sorted(vals[sid][1] for sid in fired))
             if db.execute("SELECT 1 FROM sent WHERE key=?", (key,)).fetchone():
                 continue
-            price = next(iter(last.values()), (None, None))
-            hits.setdefault(c["name"], []).append((code, fired, price, key))
+            ivs = {strategies[sid]["interval"] for sid in fired}
+            main_iv = next(i for i in INTERVAL_PRIORITY if i in ivs)
+            latest = max(fired, key=lambda sid: vals[sid][1])
+            entry = by_stock.setdefault(code, {"events": [], "last": last, "frames": frames})
+            entry["events"].append({
+                "cond": c["name"], "names": "، ".join(sorted({strategies[s]["name"] for s in fired})),
+                "ivs": "، ".join(INTERVAL_AR[i] for i in INTERVAL_PRIORITY if i in ivs),
+                "when": fmt_bar(vals[latest][1], strategies[latest]["interval"]), "iv": main_iv})
+            new_keys.append(key)
 
-    if not hits:
+    if not by_stock:
         print(f"ما فيه إشارات جديدة ({time.time() - t0:.0f}ث)"); return
 
-    lines = []
-    for name, items in hits.items():
-        lines.append(f"\n<b>📊 {telegram_bot.esc(name)}</b> ({len(items)})")
-        for code, fired, (px, chg), _ in items:
-            names = "، ".join(sorted({strategies[s]["name"] for s in fired}))
-            tail = f" — {px:.2f} ({chg:+.1f}%)" if px else ""
-            lines.append(f"• <code>{code}</code>{tail}\n   <i>{telegram_bot.esc(names)}</i>")
-    msg = "🔔 <b>إشارات جديدة</b>" + "\n".join(lines)
+    now = pd.Timestamp.now(tz=data_feed.TZ)
+    total = sum(len(e["events"]) for e in by_stock.values())
+
+    # ملخص نصي: كل شرط والأسهم اللي حققته
+    per_cond = {}
+    for code, e in by_stock.items():
+        for ev in e["events"]:
+            per_cond.setdefault(ev["cond"], []).append(code)
+    lines = [f"🔔 <b>{total} إشارة جديدة في {len(by_stock)} سهم</b>",
+             f"📅 {DAYS_AR[now.weekday()]} {now:%Y-%m-%d %H:%M} (الرياض)"]
+    for cond, codes in per_cond.items():
+        shown = " ".join(f"<code>{c}</code>" for c in codes[:30]) + (f" +{len(codes) - 30}" if len(codes) > 30 else "")
+        lines.append(f"\n<b>📊 {telegram_bot.esc(cond)}</b> ({len(codes)})\n{shown}")
+    summary = "\n".join(lines)
+
+    # الأسهم اللي تجيها شارت: الأكثر أحداثاً أولاً
+    ranked = sorted(by_stock.items(), key=lambda kv: -len(kv[1]["events"]))
+    chart_list = [] if a.no_charts else ranked[:a.max_charts]
+    if chart_list and len(ranked) > len(chart_list):
+        summary += f"\n\n📎 الشارت لأقوى {len(chart_list)} أسهم (الأكثر أحداثاً)"
+
+    cards = []
+    for code, e in chart_list:
+        main_iv = e["events"][0]["iv"]
+        px, chg = e["last"].get(main_iv, next(iter(e["last"].values()), (None, None)))
+        label = stock_label(code, stocks, names_ar)
+        caption = build_caption(code, e["events"], label, px, chg, now)
+        png = None
+        if main_iv in e["frames"]:
+            try:
+                png = charts.make_chart(e["frames"][main_iv], code, main_iv, en_name=stocks.get(code, {}).get("name", ""))
+            except Exception as ex:
+                print(f"  ! فشل رسم شارت {code}: {ex}", file=sys.stderr)
+        cards.append((code, caption, png))
 
     if a.dry_run or a.demo:
-        import re; print(re.sub(r"<[^>]+>", "", msg))
-    else:
-        telegram_bot.send(msg)
-        for items in hits.values():
-            db.executemany("INSERT OR IGNORE INTO sent VALUES (?, datetime('now'))", [(k[3],) for k in items])
-        db.commit()
-        print(f"أُرسلت {sum(len(v) for v in hits.values())} إشارة")
+        import re
+        strip = lambda t: re.sub(r"<[^>]+>", "", t)
+        print(strip(summary))
+        os.makedirs("out_charts", exist_ok=True)
+        for code, caption, png in cards:
+            print("\n" + "-" * 40 + "\n" + strip(caption))
+            if png:
+                with open(f"out_charts/{code}.png", "wb") as f:
+                    f.write(png)
+        print(f"\n(تجربة: لم يُرسل شي، الشارتات في out_charts/)")
+        return
+
+    telegram_bot.send(summary)
+    for code, caption, png in cards:
+        time.sleep(1.5)  # حد تليجرام للرسائل المتتالية
+        try:
+            if png:
+                telegram_bot.send_photo(png, caption)
+            else:
+                telegram_bot.send(caption)
+        except Exception as ex:
+            print(f"  ! فشل إرسال {code}: {ex}", file=sys.stderr)
+    db.executemany("INSERT OR IGNORE INTO sent VALUES (?, datetime('now'))", [(k,) for k in new_keys])
+    db.commit()
+    print(f"أُرسلت {total} إشارة في {len(by_stock)} سهم ({len(cards)} شارت)")
 
 if __name__ == "__main__":
     main()

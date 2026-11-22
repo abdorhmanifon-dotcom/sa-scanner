@@ -20,3 +20,11 @@ def send(text, token=None, chat_id=None):
 
 def esc(s):
     return html.escape(str(s))
+
+def send_photo(png_bytes, caption, token=None, chat_id=None):
+    token = token or os.environ["TELEGRAM_BOT_TOKEN"]
+    chat_id = chat_id or os.environ["TELEGRAM_CHAT_ID"]
+    r = requests.post(API.format(token=token, method="sendPhoto"),
+                      data={"chat_id": chat_id, "caption": caption[:1024], "parse_mode": "HTML"},
+                      files={"photo": ("chart.png", png_bytes, "image/png")}, timeout=40)
+    r.raise_for_status()
