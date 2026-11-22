@@ -15,9 +15,17 @@ def _clean(df):
     df = df.rename(columns=str.lower)[["open", "high", "low", "close", "volume"]]
     return df.dropna(subset=["close"])
 
-def _download(code, interval, period):
+def _download(code, interval, period, tries=4):
+    import time
     import yfinance as yf
-    df = yf.Ticker(f"{code}.SR").history(period=period, interval=interval, auto_adjust=False)
+    for attempt in range(tries):
+        try:
+            df = yf.Ticker(f"{code}.SR").history(period=period, interval=interval, auto_adjust=False)
+            break
+        except Exception:  # مثل: database is locked عند الجلب المتوازي
+            if attempt == tries - 1:
+                raise
+            time.sleep(1.5 * (attempt + 1))
     if df is None or df.empty:
         return None
     df.index = df.index.tz_convert(TZ) if df.index.tz is not None else df.index.tz_localize(TZ)

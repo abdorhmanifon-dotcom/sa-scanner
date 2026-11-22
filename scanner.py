@@ -186,6 +186,11 @@ def main():
         before = len(symbols)
         symbols = [c for c in symbols if not c.startswith("9")]
         print(f"استثناء شركات نمو: {before - len(symbols)} سهم")
+    if stocks and not a.symbols:  # تجاوز رموز لم تعد مدرجة (ما لها بيانات)
+        before = len(symbols)
+        symbols = [c for c in symbols if c in stocks or c.startswith("9")]
+        if before != len(symbols):
+            print(f"استثناء رموز غير مدرجة حالياً: {before - len(symbols)} سهم")
 
     needed = sorted({t["id"] for c in usable for t in c["terms"]})
     fetch_fn = data_feed.synthetic_fetch if a.demo else data_feed.fetch
