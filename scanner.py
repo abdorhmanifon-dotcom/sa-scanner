@@ -51,13 +51,15 @@ def fmt_bar(ts, interval):
     fmt = "%Y-%m-%d %H:%M" if interval.endswith("min") else "%Y-%m-%d"
     return f"{DAYS_AR[t.weekday()]} {t.strftime(fmt)}"
 
-def build_caption(code, events, label, px, chg, now):
+def build_caption(code, events, label, px, chg, now, purify=None):
     name, sector, industry = label
     head = [f"📈 <b>{telegram_bot.esc(name)}</b> — <code>{code}</code>" if name else f"📈 سهم <code>{code}</code>"]
     if sector:
         head.append(f"🏷️ القطاع: {telegram_bot.esc(sector)}" + (f" ({telegram_bot.esc(industry)})" if industry else ""))
     if px:
         head.append(f"💰 {px:.2f} ({chg:+.1f}%)")
+    if purify is not None:
+        head.append(f"🕌 نقية (المقاصد 10/2026) — التطهير: {purify:.2f} ريال/سهم")
     tail = f"\n⏱️ رُصدت: {now:%Y-%m-%d %H:%M} (الرياض)"
     body, cap = ["\n🔔 <b>الأحداث:</b>"], None
     for ev in events:
@@ -124,6 +126,7 @@ def main():
     ap.add_argument("--max-charts", type=int, default=int(os.environ.get("MAX_CHARTS", 10)),
                     help="أقصى عدد أسهم يرسل لها شارت في التشغيل الواحد")
     ap.add_argument("--no-charts", action="store_true")
+    ap.add_argument("--all-stocks", action="store_true", help="عطّل فلتر الأسهم النقية وامسح القوائم العادية")
     ap.add_argument("--include-nomu", action="store_true", help="أضف شركات السوق الموازية نمو (رموزها تبدأ بـ 9)")
     ap.add_argument("--db", default=os.path.join(DATA, "sent.sqlite"))
     a = ap.parse_args()
@@ -143,6 +146,7 @@ def main():
         conditions.append({"id": f"cc_{sid}", "name": st["name"], "ops": [],
                            "terms": [{"id": sid, "op": "gt", "value": "0"}]})
     stocks, names_ar = load_optional("stocks_ar"), load_optional("names_ar")
+    pure = load_optional("shariah_pure")  # {الرمز: مبلغ التطهير لكل سهم}
     allowed_intervals = set(a.intervals.split(",")) if a.intervals else None
 
     usable = []
@@ -176,6 +180,9 @@ def main():
 
     if a.symbols:
         symbols = [x.strip() for x in a.symbols.split(",")]
+    elif pure and not a.all_stocks:  # الأسهم النقية في السوق الرئيسي فقط (قائمة المقاصد)
+        symbols = sorted(pure)
+        print(f"الأسهم النقية (السوق الرئيسي): {len(symbols)} سهم")
     elif a.watchlist == "السوق الحالي":  # كل الأسهم المدرجة حالياً (رئيسية + نمو) من ملف الأسماء
         symbols = sorted(stocks)
     else:
@@ -253,7 +260,7 @@ def main():
         main_iv = e["events"][0]["iv"]
         px, chg = e["last"].get(main_iv, next(iter(e["last"].values()), (None, None)))
         label = stock_label(code, stocks, names_ar)
-        caption = build_caption(code, e["events"], label, px, chg, now)
+        caption = build_caption(code, e["events"], label, px, chg, now, pure.get(code))
         png = None
         if main_iv in e["frames"]:
             try:
