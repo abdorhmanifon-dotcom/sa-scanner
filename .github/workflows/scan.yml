@@ -3,7 +3,7 @@ name: Tadawul Scanner
 on:
   schedule:
     # التوقيت UTC (الرياض = UTC+3)، الأحد-الخميس
-    - cron: "15 12 * * 0-4"       # 15:15 الرياض: يومي + أسبوعي
+    - cron: "0 13 * * 0-4"        # 16:00 الرياض: يومي + أسبوعي
     - cron: "5 8-12 * * 0-4"      # كل ساعة أثناء الجلسة: الأطر الساعية والأقل
   workflow_dispatch:
     inputs:
@@ -46,7 +46,7 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "intervals=${{ inputs.intervals }}" >> $GITHUB_OUTPUT
             echo "dry=${{ inputs.dry_run }}" >> $GITHUB_OUTPUT
-          elif [ "${{ github.event.schedule }}" = "15 12 * * 0-4" ]; then
+          elif [ "${{ github.event.schedule }}" = "0 13 * * 0-4" ]; then
             echo "intervals=1day,1week" >> $GITHUB_OUTPUT
             echo "dry=false" >> $GITHUB_OUTPUT
           else
