@@ -63,7 +63,10 @@ def build_caption(code, events, label, px, chg, now, purify=None):
     tail = f"\n⏱️ رُصدت: {now:%Y-%m-%d %H:%M} (الرياض)"
     body, cap = ["\n🔔 <b>الأحداث:</b>"], None
     for ev in events:
-        body.append(f"• <b>{telegram_bot.esc(ev['cond'])}</b> — {telegram_bot.esc(ev['names'])} [{ev['ivs']}]\n   🕒 {ev['when']}")
+        stat = ev.get("stat")
+        stat_line = (f"\n   📊 تاريخياً: نجاح {stat['win']:.0f}% | متوسط {stat['avg']:+.1f}% بعد {stat['h']} {stat['unit']}"
+                     f" | {stat['n']} إشارة [{stat['grade']}]") if stat else ""
+        body.append(f"• <b>{telegram_bot.esc(ev['cond'])}</b> — {telegram_bot.esc(ev['names'])} [{ev['ivs']}]\n   🕒 {ev['when']}{stat_line}")
         cap = "\n".join(head + body) + tail
         if len(cap) > 1000:
             body.pop(); body.append("• …"); cap = "\n".join(head + body) + tail; break
@@ -146,6 +149,7 @@ def main():
         conditions.append({"id": f"cc_{sid}", "name": st["name"], "ops": [],
                            "terms": [{"id": sid, "op": "gt", "value": "0"}]})
     stocks, names_ar = load_optional("stocks_ar"), load_optional("names_ar")
+    stats_db = load_optional("strategy_stats")  # نتائج الاختبار التاريخي (إن وجدت)
     pure = load_optional("shariah_pure")  # {الرمز: مبلغ التطهير لكل سهم}
     allowed_intervals = set(a.intervals.split(",")) if a.intervals else None
 
@@ -228,7 +232,8 @@ def main():
             entry["events"].append({
                 "cond": c["name"], "names": "، ".join(sorted({strategies[s]["name"] for s in fired})),
                 "ivs": "، ".join(INTERVAL_AR[i] for i in INTERVAL_PRIORITY if i in ivs),
-                "when": fmt_bar(vals[latest][1], strategies[latest]["interval"]), "iv": main_iv})
+                "when": fmt_bar(vals[latest][1], strategies[latest]["interval"]), "iv": main_iv,
+                "stat": max((stats_db[s] for s in fired if s in stats_db), key=lambda x: x["t"], default=None)})
             new_keys.append(key)
 
     if not by_stock:
