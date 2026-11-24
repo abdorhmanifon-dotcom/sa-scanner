@@ -41,7 +41,6 @@ def make_chart(df, code, interval, en_name="", bars=90, zz_pct=5.0):
     """يرجع bytes لصورة PNG. النصوص على الشارت لاتينية فقط (الأسماء العربية تروح في الكابشن)."""
     full = df.tail(300)
     close = full["close"]
-    mas = {n: close.rolling(n).mean() for n in (20, 50, 200)}
     d = full.tail(bars)
     n, off = len(d), len(full) - len(d)
     x = np.arange(n)
@@ -52,26 +51,27 @@ def make_chart(df, code, interval, en_name="", bars=90, zz_pct=5.0):
                                        gridspec_kw={"height_ratios": [4, 1, 1.4], "hspace": 0.06})
     for a in (ax, axv, axr):
         a.set_facecolor(BG); a.tick_params(colors=FG, labelsize=8)
-        a.grid(color=GRID, linewidth=0.7)
+        a.grid(False)  # بدون خطوط شبكة (أفقية ولا رأسية)
         for sp in a.spines.values(): sp.set_color(GRID)
+        a.yaxis.tick_right()  # الأسعار على اليمين
+        a.yaxis.set_label_position("right")
     ax.vlines(x, l, h, colors=colors, linewidth=1)
     ax.bar(x, np.maximum(abs(c - o), (h - l) * 0.01), bottom=np.minimum(o, c), width=0.6, color=colors)
     axv.bar(x, v, width=0.6, color=colors, alpha=0.8)
 
-    for (nm, s), col in zip(mas.items(), ("#ff9800", "#2962ff", "#9c27b0")):
-        y = s.iloc[off:].to_numpy()
-        if np.isfinite(y).sum() > 5:
-            ax.plot(x, y, color=col, linewidth=1.1, label=f"MA{nm}")
-
-    pts = [(i - off, val) for i, val in zigzag_points(full["high"].to_numpy(), full["low"].to_numpy(), zz_pct) if i >= off]
-    if len(pts) >= 2:
-        ax.plot([p[0] for p in pts], [p[1] for p in pts], color="#6b7280", linewidth=1, linestyle="--",
-                alpha=0.9, label=f"ZigZag {zz_pct:g}%")
-
     ax.axvspan(n - 1.5, n - 0.5, color="#ffc107", alpha=0.22)
     ax.annotate("▲", (n - 1, l[-1]), xytext=(0, -14), textcoords="offset points",
                 ha="center", color="#e69500", fontsize=13)
-    ax.legend(loc="upper left", fontsize=7, facecolor=BG, edgecolor=GRID, labelcolor=FG, ncol=4)
+
+    def _vol(v_):
+        return f"{v_ / 1e6:.2f}M" if v_ >= 1e6 else (f"{v_ / 1e3:.0f}K" if v_ >= 1e3 else f"{v_:.0f}")
+    def _tag(a_, y_, text, col):  # ملصق على المحور الأيمن نفسه
+        a_.annotate(text, xy=(1.0, y_), xycoords=("axes fraction", "data"), xytext=(3, 0),
+                    textcoords="offset points", va="center", ha="left", color="white", fontsize=8,
+                    fontweight="bold", annotation_clip=False, zorder=10,
+                    bbox=dict(boxstyle="square,pad=0.25", fc=col, ec="none"))
+    _tag(ax, c[-1], f"{c[-1]:.2f}", colors[-1])
+    _tag(axv, v[-1], _vol(v[-1]), colors[-1])
 
     rsi = engine._rsi(close.to_numpy(dtype=float), 14)[off:]
     axr.axhspan(30, 70, color="#f3f4f6", zorder=0)
