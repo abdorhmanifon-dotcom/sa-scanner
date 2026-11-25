@@ -128,8 +128,10 @@ def grade(n, t, exc, h1, h2):
     return "ضعيفة"
 
 
-def aggregate(recs, strategies):
+def aggregate(recs, strategies, cost=0.0):
+    """cost (كنسبة عشرية): تُخصم من الزيادة قبل حساب المتوسط وt والنصفين، فالتقييم بعد الرسوم."""
     df = pd.DataFrame(recs, columns=["sid", "code", "date", "H", "ret", "exc"])
+    df["exc"] = df["exc"] - cost
     rows = []
     for (sid, H), g in df.groupby(["sid", "H"]):
         n = len(g)
@@ -194,7 +196,7 @@ def main():
     if not recs:
         sys.exit("ما فيه إشارات")
 
-    res = aggregate(recs, strategies)
+    res = aggregate(recs, strategies, cost)
     os.makedirs(a.out, exist_ok=True)
     res.to_csv(os.path.join(a.out, "by_horizon.csv"), index=False, encoding="utf-8-sig")
     prim = res[res.primary].copy()
