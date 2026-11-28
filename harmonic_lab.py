@@ -85,8 +85,19 @@ def find_signals(h, l, o, c, rsi, pct):
     return out
 
 
+def sim(o, h, l, c, e, entry, D, stop, T, cost):
+    """محاكاة صفقة دخلت بسعر entry عند الشمعة e: (عائد صافٍ، سبب، شموع، موضع الخروج)."""
+    end = min(e + T, len(c) - 1)
+    for k in range(e, end + 1):
+        if c[k] < stop:
+            return c[k] / entry - 1 - cost, "وقف", k - e + 1, k
+        if h[k] >= D:
+            return max(D, o[k]) / entry - 1 - cost, "هدف", k - e + 1, k
+    return c[end] / entry - 1 - cost, "وقت", end - e + 1, end
+
+
 def trade(o, h, l, c, t, B, c_now, stop, T, cost):
-    """يحاكي صفقة دخلت بافتتاح t+1. يرجع (عائد صافٍ، سبب، شموع، موضع الخروج) أو None."""
+    """الصفقة الحقيقية: دخول بافتتاح t+1. يرجع (عائد، سبب، شموع، خروج، سعر الدخول، الهدف) أو None."""
     e = t + 1
     if e >= len(c):
         return None
@@ -94,21 +105,30 @@ def trade(o, h, l, c, t, B, c_now, stop, T, cost):
     D = c_now + 0.5 * (B - c_now)
     if not (stop < entry < D):  # دخول فوق الهدف أو تحت الوقف: لا نتداول
         return None
-    end = min(e + T, len(c) - 1)
-    for k in range(e, end + 1):
-        hit_stop = c[k] < stop
-        hit_tgt = h[k] >= D
-        if hit_stop:
-            return c[k] / entry - 1 - cost, "وقف", k - e + 1, k
-        if hit_tgt:
-            return max(D, o[k]) / entry - 1 - cost, "هدف", k - e + 1, k
-    return c[end] / entry - 1 - cost, "وقت", end - e + 1, end
+    return sim(o, h, l, c, e, entry, D, stop, T, cost) + (entry, D)
+
+
+NULL_K = 30
+WARMUP = 60
+
+
+def null_mean(o, h, l, c, rel_stop, rel_tgt, T, cost, rng):
+    """متوسط عائد NULL_K صفقات عشوائية في نفس السهم بنفس نسبة الوقف والهدف والمدة."""
+    n = len(c)
+    hi = n - T - 2
+    if hi <= WARMUP:
+        return None
+    rs = []
+    for e in rng.integers(WARMUP, hi, NULL_K):
+        entry = o[e]
+        rs.append(sim(o, h, l, c, int(e), entry, entry * rel_tgt, entry * rel_stop, T, cost)[0])
+    return float(np.mean(rs))
 
 
 def process(code, df, cost):
     o, h, l, c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
     rsi = engine._rsi(c, 14)
-    m = np.nanmean(c[1:] / c[:-1] - 1)
+    rng = np.random.default_rng(int(code))
     dates, recs = df.index, []
     for pct in SCALES:
         sigs = find_signals(h, l, o, c, rsi, pct)
@@ -121,9 +141,12 @@ def process(code, df, cost):
                     r = trade(o, h, l, c, t, B, c_now, stop, T, cost)
                     if r is None:
                         continue
-                    ret, why, bars, k = r
+                    ret, why, bars, k, entry, D = r
                     busy = k
-                    recs.append((var, pct, T, code, dates[t + 1], ret, why, bars, ret - ((1 + m) ** bars - 1)))
+                    nm = null_mean(o, h, l, c, stop / entry, D / entry, T, cost, rng)
+                    if nm is None:
+                        continue
+                    recs.append((var, pct, T, code, dates[t + 1], ret, why, bars, ret - nm))
     return recs
 
 
@@ -199,7 +222,7 @@ def main():
         show(r)
     print(f"\nأساسي: قوية {int((prim.grade == 'قوية').sum())} | واعدة {int((prim.grade == 'واعدة').sum())} من {len(prim)} "
           f"(بالصدفة نتوقع ~{len(prim) * 0.05:.1f} بـ t>=2)")
-    print("زيادة% = متوسط عائد الصفقة بعد التكلفة ناقص متوسط عائد السهم لنفس المدة | التقييم: قوية t>=3 ، واعدة t>=2 ، ونصفا الفترة موجبان")
+    print("زيادة% = عائد الصفقة بعد التكلفة ناقص متوسط 30 صفقة عشوائية في نفس السهم بنفس الهدف والوقف والمدة | التقييم: قوية t>=3 ، واعدة t>=2 ، ونصفا الفترة موجبان")
 
 
 if __name__ == "__main__":
