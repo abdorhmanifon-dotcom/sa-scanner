@@ -141,6 +141,37 @@ def main():
             print(f"{pct:7d}{n_ok:>6d}/5{'  نعم' if consec else '   لا':>9s}{(extra if extra is not None else '-'):>20}   {conf or '-'}")
             if consec:
                 clean.append((pct, piv, m))
+        # --- تشخيص 1: أسعارك مقابل أعلى/أدنى فعلي في نافذة ±5 أيام ---
+        print("\nتشخيص: أسعارك مقابل أعلى/أدنى سعر فعلي حول كل تاريخ (±5 أيام)")
+        for k in "OXABC":
+            d, price = pts[k][1], pts[k][0]
+            msk = (dates >= d - pd.Timedelta(days=5)) & (dates <= d + pd.Timedelta(days=5))
+            seg = (h if TYPES[k] == "H" else l)[msk]
+            if len(seg) == 0:
+                print(f"  {k}: لا بيانات حول {d.date()}"); continue
+            j = int(seg.argmax() if TYPES[k] == "H" else seg.argmin())
+            real = seg[j]
+            print(f"  {k}: سعرك {price:.2f} | الفعلي {real:.2f} بتاريخ {dates[msk][j].date()} | فرق {(price / real - 1) * 100:+.1f}%")
+        # --- تشخيص 2: أي نقطة ناقصة عند كل مقياس وأقرب قمة/قاع لها ---
+        for pct in (6, 8, 10):
+            piv = pivots_online(h, l, pct)
+            miss = [k for k in "OXABC" if match_point(piv, TYPES[k], pts[k][0], pts[k][1], dates) is None]
+            if not miss:
+                continue
+            print(f"\n  عند {pct}%: ناقص {', '.join(miss)}")
+            for k in miss:
+                cands = [(abs((dates[i] - pts[k][1]).days), dates[i].date(), pr) for i, pr, ty, _ in piv if ty == TYPES[k]]
+                cands.sort()
+                if cands:
+                    g, dt, pr = cands[0]
+                    print(f"     {k}: أقرب {'قمة' if TYPES[k] == 'H' else 'قاع'} بالزقزاق = {pr:.2f} بتاريخ {dt} (فرق {g} يوم، سعرك {pts[k][0]:.2f})")
+        # --- تشخيص 3: تسلسل القمم والقيعان اللي يشوفها الزقزاق بين O وC ---
+        for pct in (8, 10):
+            piv = pivots_online(h, l, pct)
+            seq = [(dates[i].date(), pr, ty) for i, pr, ty, _ in piv
+                   if pts["O"][1] - pd.Timedelta(days=15) <= dates[i] <= pts["C"][1] + pd.Timedelta(days=15)]
+            print(f"\n  تسلسل الزقزاق {pct}% من قبل O إلى بعد C:")
+            print("    " + " ← ".join(f"{('ق' if ty == 'H' else 'ع')}{pr:.2f} ({dt.strftime('%y-%m-%d')})" for dt, pr, ty in seq))
         if not clean:
             print("\nما فيه مقياس زقزاق من الجدول يطلع نقاطك الخمس كقمم وقيعان متتالية (أو التواريخ/الأسعار تحتاج مراجعة).")
             continue
